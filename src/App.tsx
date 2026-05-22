@@ -27,14 +27,39 @@ export default function App() {
   const [state, setState] = useState<FunnelState>({
     currentStep: 1,
   });
+  const [isTransitioning, setIsTransitioning] = useState(false);
 
   const nextStep = (updates: Partial<FunnelState>) => {
+    if (isTransitioning) return;
+    setIsTransitioning(true);
     setState((prev) => ({ ...prev, ...updates, currentStep: prev.currentStep + 1 }));
   };
 
   const prevStep = () => {
+    if (isTransitioning) return;
+    setIsTransitioning(true);
     setState((prev) => ({ ...prev, currentStep: Math.max(1, prev.currentStep - 1) }));
   };
+
+  // Guard rails to prevent rendering steps with missing data dependencies during rapid clicks/navigation
+  useEffect(() => {
+    if (state.currentStep === 2 && !state.sign) {
+      setState((prev) => ({ ...prev, currentStep: 1 }));
+    }
+    if (state.currentStep === 4 && !state.decade) {
+      setState((prev) => ({ ...prev, currentStep: 3 }));
+    }
+  }, [state.currentStep, state.sign, state.decade]);
+
+  // Safety Unlock: ensure transitioning lock is released after a timeout as a fallback
+  useEffect(() => {
+    if (isTransitioning) {
+      const timer = setTimeout(() => {
+        setIsTransitioning(false);
+      }, 600);
+      return () => clearTimeout(timer);
+    }
+  }, [isTransitioning]);
 
   const progress = (state.currentStep / 10) * 100;
 
@@ -90,7 +115,7 @@ export default function App() {
         )}
 
         {/* Steps Container */}
-        <div className="flex-grow flex flex-col">
+        <div className={`flex-grow flex flex-col ${isTransitioning ? "pointer-events-none select-none opacity-95" : ""}`}>
           <AnimatePresence mode="wait">
             <motion.div
               key={state.currentStep}
@@ -98,6 +123,7 @@ export default function App() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
               transition={{ duration: 0.4, ease: "easeInOut" }}
+              onAnimationComplete={() => setIsTransitioning(false)}
               className="flex-grow flex flex-col"
             >
               {state.currentStep === 1 && <Step1 onSelect={(sign) => nextStep({ sign })} />}
@@ -208,13 +234,12 @@ function VSLStep() {
         </p>
       </div>
 
-      <div className="bg-blue-500/10 backdrop-blur-xl border border-white/10 rounded-[30px] p-2 overflow-hidden shadow-2xl shadow-blue-500/20">
-        {/* @ts-ignore - custom element from vturb */}
-        <vturb-smartplayer 
-          id="vid-6a0f9c81d95045e4c1475078" 
-          style={{ display: "block", margin: "0 auto", width: "100%", maxWidth: "400px" }}
-        />
-      </div>
+      <div 
+        className="bg-blue-500/10 backdrop-blur-xl border border-white/10 rounded-[30px] p-2 overflow-hidden shadow-2xl shadow-blue-500/20"
+        dangerouslySetInnerHTML={{
+          __html: `<vturb-smartplayer id="vid-6a0f9c81d95045e4c1475078" style="display: block; margin: 0 auto; width: 100%; max-width: 400px;"></vturb-smartplayer>`
+        }}
+      />
       
       <p className="text-center text-blue-200/60 text-xs italic">
         Assista ao vídeo até o final para sintonizar sua vibração.
@@ -452,13 +477,21 @@ function Step7({ onSelect, onBack }: { onSelect: (gender: Gender) => void, onBac
 function Step8({ onComplete, onBack }: { onComplete: (name: string) => void, onBack: () => void }) {
   const [name, setName] = useState("");
 
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const trimmedName = name.trim();
+    if (trimmedName.length >= 2) {
+      onComplete(trimmedName);
+    }
+  };
+
   return (
     <div className="flex flex-col items-center">
       <div className="bg-blue-400/30 backdrop-blur-sm border border-blue-300/20 py-3 px-6 rounded-2xl mb-6 w-full">
         <h3 className="text-lg font-extrabold uppercase tracking-tight text-center italic">QUAL É O SEU NOME?</h3>
       </div>
       
-      <div className="w-full max-w-[300px] flex flex-col gap-6">
+      <form onSubmit={handleSubmit} className="w-full max-w-[300px] flex flex-col gap-6">
         <input 
           type="text"
           value={name}
@@ -470,14 +503,14 @@ function Step8({ onComplete, onBack }: { onComplete: (name: string) => void, onB
 
         <button
           id="btn-continue"
-          onClick={() => name.length > 1 && onComplete(name)}
-          disabled={name.length < 2}
-          className="relative bg-gradient-to-b from-blue-400 to-blue-600 text-white font-extrabold py-5 px-8 rounded-full shadow-[0_4px_0_rgba(15,23,42,0.8)] hover:brightness-110 hover:-translate-y-1 active:translate-y-1 active:shadow-none transition-all text-lg uppercase tracking-tight disabled:opacity-50 group overflow-hidden"
+          type="submit"
+          disabled={name.trim().length < 2}
+          className="relative bg-gradient-to-b from-blue-400 to-blue-600 text-white font-extrabold py-5 px-8 rounded-full shadow-[0_4px_0_rgba(15,23,42,0.8)] hover:brightness-110 active:brightness-95 transition-all text-lg uppercase tracking-tight disabled:opacity-50 group overflow-hidden cursor-pointer"
         >
           <span className="absolute inset-x-0 bottom-0 h-1 bg-white/20 transform scale-x-0 group-hover:scale-x-100 transition-transform origin-left duration-500" />
           PRÓXIMO PASSO
         </button>
-      </div>
+      </form>
 
       <div className="mt-4">
         <BackButton onClick={onBack} />
